@@ -30,8 +30,8 @@ Run from the repo root with the venv: `.venv/bin/python trader/trader.py <comman
    then cancels and replaces this tool's GTC stop orders. Stops only move up.
 5. `report`: equity curve against SPY and the latest fills.
 
-Keys: the user exports `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` (paper keys) in their own shell.
-Never ask for them in chat, never write them to a file.
+Keys: `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` (paper keys) come from the shell or from the repo's
+`.env` file, which is gitignored. Never commit it, print it or copy the keys anywhere else.
 
 ## Rules for an agent
 

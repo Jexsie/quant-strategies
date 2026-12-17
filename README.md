@@ -32,8 +32,9 @@ Universe: SPY, EFA, EEM, IEF, TLT, GLD, DBC.
 .venv/bin/python trader/trader.py backtest               # 2007-today vs SPY and 60/40
 .venv/bin/python trader/trader.py plan --equity 100000   # today's targets, no keys needed
 
-export APCA_API_KEY_ID=...        # Alpaca *paper* keys, in your own shell only
-export APCA_API_SECRET_KEY=...
+# Alpaca *paper* keys: in your shell, or in .env at the repo root (gitignored)
+#   APCA_API_KEY_ID=...
+#   APCA_API_SECRET_KEY=...
 .venv/bin/python trader/trader.py status
 .venv/bin/python trader/trader.py rebalance              # dry run
 .venv/bin/python trader/trader.py rebalance --yes        # place orders (market open), set stops

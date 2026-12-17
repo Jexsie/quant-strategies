@@ -7,6 +7,7 @@ checked on every connect: Alpaca paper accounts start with "PA".
 import os
 import time
 import uuid
+from pathlib import Path
 
 import requests
 
@@ -18,14 +19,32 @@ class AlpacaError(RuntimeError):
     pass
 
 
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+def load_env_file():
+    """Fill missing APCA_* variables from the repo's gitignored .env (KEY=value lines)."""
+    if not ENV_FILE.is_file():
+        return
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        if k.startswith("APCA_") and not os.environ.get(k):
+            os.environ[k] = v
+
+
 class Paper:
     def __init__(self):
+        load_env_file()
         key = os.environ.get("APCA_API_KEY_ID")
         secret = os.environ.get("APCA_API_SECRET_KEY")
         if not key or not secret:
             raise AlpacaError(
                 "APCA_API_KEY_ID and APCA_API_SECRET_KEY are not set. Create paper keys at "
-                "https://app.alpaca.markets (switch to Paper Trading first) and export them in your shell.")
+                "https://app.alpaca.markets (switch to Paper Trading first) and put them in .env or your shell.")
         base = os.environ.get("APCA_API_BASE_URL", PAPER_URL).rstrip("/")
         if base != PAPER_URL:
             raise AlpacaError(f"APCA_API_BASE_URL is {base!r}; this tool only talks to {PAPER_URL}.")
