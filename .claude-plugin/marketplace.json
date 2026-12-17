@@ -1,29 +1,20 @@
 {
   "name": "quant-strategies",
   "owner": {
-    "name": "Carm1ne6"
+    "name": "Jexsie"
   },
   "metadata": {
-    "description": "The hedge fund playbook for your AI: 14 strategies the funds published themselves (AQR, Bridgewater, WorldQuant, the Turtles, Thorp), 10 data bots on official feeds (SEC 13F, CFTC, FINRA, FRED, Cboe) and 10 desks on the GitHub repos of Jane Street, Goldman Sachs, BlackRock, Point72, Man Group, Microsoft and Google, plus Citadel Securities' FastFill rebuilt from the SEC's order.",
-    "version": "2.0.0"
+    "description": "Fork of Carm1ne6/quant-strategies: 14 published quant strategies, 10 data bots on public feeds (SEC, CFTC, FINRA, FRED, Cboe) and a paper trader for a long-only ETF trend book on Alpaca.",
+    "version": "2.1.0-fork"
   },
   "plugins": [
     {
       "name": "quant-strategies",
-      "description": "34 skills: head of desk + 9 desks, 14 fund strategies (aqr-tsmom, worldquant-101-alphas, bridgewater-all-weather, turtle-trading, thorp-kelly-sizing and more) and 10 data bots (sec-13f-tracker, cftc-hedge-fund-positioning, insider-buys, vix-term-structure and more).",
+      "description": "25 skills: paper-trader, 14 strategies and 10 data bots.",
       "source": "./",
       "strict": false,
       "skills": [
-        "./skills/head-of-desk",
-        "./skills/jane-street-gate",
-        "./skills/citadel-fastfill",
-        "./skills/goldman-risk-report",
-        "./skills/blackrock-tuner",
-        "./skills/point72-streams",
-        "./skills/man-group-tick-store",
-        "./skills/microsoft-alpha-factory",
-        "./skills/google-forecast",
-        "./skills/market-maker",
+        "./skills/paper-trader",
         "./strategies/almgren-chriss-execution",
         "./strategies/aqr-betting-against-beta",
         "./strategies/aqr-carry-currency",

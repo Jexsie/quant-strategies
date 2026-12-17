@@ -216,7 +216,7 @@ class FakeModel:
     def _script(self):
         d = self.desk
         r = yield ("list_skills", {})
-        r = yield ("read_skill", {"name": "head-of-desk"})
+        r = yield ("read_skill", {"name": "paper-trader"})
         macro = yield ("run", {"name": "macro-regime"})
         tsmom = yield ("run", {"name": "aqr-tsmom"})
         yield ("write_file", {"path": f"out/astra/{d.date}/progress.md",
