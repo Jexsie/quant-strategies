@@ -6,6 +6,7 @@
     python trader/trader.py rebalance             # dry run: the orders it would place
     python trader/trader.py rebalance --yes       # place them (market must be open), then set stops
     python trader/trader.py report                # equity curve vs SPY and every fill so far
+    python trader/trader.py restop IEF TLT [--yes] # replace stops with fresh ones from the live price
     python trader/trader.py unlock RESTART        # clear the lock after a 2% down day
 
 Paper only: trader/alpaca.py talks to paper-api.alpaca.markets and nothing else.
@@ -44,8 +45,22 @@ def log_run(kind, payload):
         f.write(json.dumps({"time": now(), "kind": kind, **payload}, default=str) + "\n")
 
 
+DATA_TIMEOUT = 180  # seconds; a stuck Yahoo download must not hang a scheduled run
+
+
+def _timeout(signum, frame):
+    raise TimeoutError(f"price download took over {DATA_TIMEOUT} s (Yahoo may be rate-limiting); no orders placed")
+
+
 def today_targets(drop_today=False):
-    d = signals.load()
+    import signal
+    old = signal.signal(signal.SIGALRM, _timeout)
+    signal.alarm(DATA_TIMEOUT)
+    try:
+        d = signals.load()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
     if drop_today:  # market open: today's bar is still forming, decide on yesterday's close
         today = pd.Timestamp.now(tz="America/New_York").normalize().tz_localize(None)
         keep = d["close"].index < today
@@ -205,27 +220,85 @@ def cmd_rebalance(a):
         done.append({k: o.get(k) for k in ("symbol", "side", "qty", "filled_qty", "filled_avg_price", "status")})
         print(f"  {o['side']} {o['symbol']}: {o['status']} {o.get('filled_qty')} @ {o.get('filled_avg_price')}")
 
-    old = json.loads(STOPS.read_text()) if STOPS.exists() else {}
-    new = {}
-    for s, p in api.positions().items():
-        if s not in signals.UNIVERSE:
-            continue
-        stop = round(float(t.loc[s, "stop"]), 2) if s in t.index else None
-        if stop is None or math.isnan(stop):
-            print(f"  WARNING: no stop level for {s}")
-            continue
-        prev = old.get(s, 0.0)
-        if prev < float(p["current_price"]):  # trail: stops only move up, unless the old one is stale
-            stop = max(stop, prev)
-        api.submit(s, int(float(p["qty"])), "sell", type_="stop", tif="gtc", stop_price=stop, tag="stop")
-        new[s] = stop
-        print(f"  stop {s} {int(float(p['qty']))} @ {stop:.2f}")
-    JOURNAL.mkdir(parents=True, exist_ok=True)
-    STOPS.write_text(json.dumps(new, indent=1))
+    traded = {s for s, _, _ in orders}
+    new = place_stops(api, t, eq, fresh=traded)
     log_run("rebalance", {"asof": asof.date(), "equity": eq, "day_pnl": pnl,
-                          "targets": t[["weight", "shares", "close", "stop"]].round(4).to_dict("index"),
+                          "targets": t[["weight", "shares", "close", "atr"]].round(4).to_dict("index"),
                           "orders": done, "stops": new})
     print(f"\nlogged to {RUNS.relative_to(HERE.parent)}")
+
+
+def stop_level(qty, price, atr, eq, prev=None):
+    """Stop for `qty` shares now trading at `price`.
+
+    2 x ATR below the live price (not yesterday's close: the market moves before an order fills),
+    tightened if needed so the loss at the stop stays within the per-position risk limit.
+    `prev` is the stop already in place for an unchanged position: stops only move up.
+    """
+    stop = price - LIM.stop_atr * atr
+    max_loss = LIM.risk_per_trade * eq
+    if qty * (price - stop) > max_loss:
+        stop = price - max_loss / qty
+    if prev is not None and prev < price:
+        stop = max(stop, prev)
+    return round(stop, 2)
+
+
+def place_stops(api, t, eq, fresh=(), only=None):
+    """Put one GTC stop under each managed position. Our old stops must already be cancelled.
+
+    Symbols in `fresh` (just bought or resized) get a new stop from the live price; the others trail.
+    """
+    old = json.loads(STOPS.read_text()) if STOPS.exists() else {}
+    new = {s: v for s, v in old.items() if only is not None and s not in only}
+    for s, p in api.positions().items():
+        if s not in signals.UNIVERSE or (only is not None and s not in only):
+            continue
+        qty, price = int(float(p["qty"])), float(p["current_price"])
+        a = float(t.loc[s, "atr"]) if s in t.index else float("nan")
+        if math.isnan(a) or qty <= 0:
+            print(f"  WARNING: no stop level for {s}; it has no stop order")
+            continue
+        stop = stop_level(qty, price, a, eq, None if s in fresh else old.get(s))
+        api.submit(s, qty, "sell", type_="stop", tif="gtc", stop_price=stop, tag="stop")
+        new[s] = stop
+        print(f"  stop {s} {qty} @ {stop:.2f}  ({(price - stop) / price:.1%} below {price:.2f}, "
+              f"loss if hit ${qty * (price - stop):,.0f})")
+    JOURNAL.mkdir(parents=True, exist_ok=True)
+    STOPS.write_text(json.dumps(new, indent=1))
+    return new
+
+
+def cmd_restop(a):
+    """Replace this tool's stop orders on the given ETFs with fresh ones from the live price."""
+    syms = [s.upper() for s in a.symbols]
+    bad = [s for s in syms if s not in signals.UNIVERSE]
+    if bad:
+        sys.exit(f"not managed by this tool: {', '.join(bad)}")
+    api = connect()
+    eq = float(api.account()["equity"])
+    clock = api.clock()
+    _, t = today_targets(drop_today=clock["is_open"])
+    from alpaca_paper import ORDER_PREFIX
+    ours = [o for o in api.open_orders() if o["type"] == "stop" and o["symbol"] in syms
+            and str(o.get("client_order_id", "")).startswith(ORDER_PREFIX)]
+    pos = api.positions()
+    for s in syms:
+        if s not in pos:
+            print(f"  {s}: no position")
+            continue
+        qty, price = int(float(pos[s]["qty"])), float(pos[s]["current_price"])
+        cur = [float(o["stop_price"]) for o in ours if o["symbol"] == s]
+        want = stop_level(qty, price, float(t.loc[s, "atr"]), eq)
+        print(f"  {s}: stop {', '.join(f'{c:.2f}' for c in cur) or 'none'} -> {want:.2f} "
+              f"(price {price:.2f}, loss if hit ${qty * (price - want):,.0f})")
+    if not a.yes:
+        print("\ndry run. Add --yes to replace these stop orders.")
+        return
+    for o in ours:
+        api.cancel(o["id"])
+    new = place_stops(api, t, eq, fresh=set(syms), only=set(syms))
+    log_run("restop", {"symbols": syms, "stops": new})
 
 
 def cmd_report(a):
@@ -274,11 +347,14 @@ def main():
     rb.add_argument("--band", type=float, default=0.02, help="skip trades smaller than this share of equity")
     rp = sub.add_parser("report")
     rp.add_argument("--period", default="3M")
+    rs = sub.add_parser("restop")
+    rs.add_argument("symbols", nargs="+")
+    rs.add_argument("--yes", action="store_true", help="replace the stop orders")
     u = sub.add_parser("unlock")
     u.add_argument("word")
     a = p.parse_args()
     {"backtest": cmd_backtest, "plan": cmd_plan, "status": cmd_status, "rebalance": cmd_rebalance,
-     "report": cmd_report, "unlock": cmd_unlock}[a.cmd](a)
+     "report": cmd_report, "restop": cmd_restop, "unlock": cmd_unlock}[a.cmd](a)
 
 
 if __name__ == "__main__":

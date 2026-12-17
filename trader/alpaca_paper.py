@@ -86,8 +86,20 @@ class Paper:
         return self._req("GET", "/v2/account/activities", params=params)
 
     # writes
-    def cancel(self, oid):
+    def cancel(self, oid, seconds=20):
+        """Cancel an order and wait until Alpaca confirms it, so the shares it held are free again.
+
+        Returns the final order: status "canceled", or "filled" if it executed before the cancel landed.
+        """
         self._req("DELETE", f"/v2/orders/{oid}")
+        t0 = time.time()
+        while True:
+            o = self.order(oid)
+            if o["status"] in ("canceled", "filled", "expired", "rejected"):
+                return o
+            if time.time() - t0 > seconds:
+                raise AlpacaError(f"order {oid} still {o['status']} {seconds} s after cancel")
+            time.sleep(1)
 
     def submit(self, symbol, qty, side, type_="market", tif="day", stop_price=None, tag="trade"):
         body = {"symbol": symbol, "qty": str(int(qty)), "side": side, "type": type_, "time_in_force": tif,

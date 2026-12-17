@@ -23,7 +23,8 @@ Rules (`trader/signals.py`), fixed before any backtest:
 1. **Trend**: per ETF, the share of its 1-, 3- and 12-month returns that are positive (0, 1/3, 2/3, 1).
 2. **Weight**: trend share x inverse 3-month volatility, scaled toward 8% portfolio volatility.
 3. **Caps**: 30% per ETF, 100% total (no leverage, no shorts). Each position is sized so a stop
-   2 x ATR(20) below the price loses at most **0.5% of equity**. A GTC stop order sits under every position.
+   2 x ATR(20) below the price loses at most **0.5% of equity**. A GTC stop order sits under every position,
+   set from the live price once the order has filled.
 4. **Daily loss limit**: a day down 2% or more locks the book until you run `unlock RESTART`.
 
 Universe: SPY, EFA, EEM, IEF, TLT, GLD, DBC.
@@ -39,6 +40,7 @@ Universe: SPY, EFA, EEM, IEF, TLT, GLD, DBC.
 .venv/bin/python trader/trader.py rebalance              # dry run
 .venv/bin/python trader/trader.py rebalance --yes        # place orders (market open), set stops
 .venv/bin/python trader/trader.py report                 # equity vs SPY, fills
+.venv/bin/python trader/trader.py restop IEF TLT --yes    # replace stops with fresh ones from the live price
 ```
 
 The client is locked to `paper-api.alpaca.markets` and checks that the account number starts with `PA`.
